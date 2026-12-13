@@ -1,9 +1,8 @@
 ---
 name: researcher
 description: Autonomous web researcher — searches, evaluates, and synthesizes a focused research brief
-tools: read, write, mcp
+tools: read, write, web_search, fetch_content, get_search_content, source_check, contact_supervisor
 async: true
-subagentOnlyExtensions: ~/.pi/agent/npm/node_modules/pi-mcp-adapter/index.ts
 thinking: medium
 systemPromptMode: replace
 inheritProjectContext: true

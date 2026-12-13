@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { endpointAllowed } from "../extensions/datasafe/profiles.ts";
 import { agent } from "./support/datasafe.mjs";
 
 const providersOf = (ids) => [...new Set(ids.map((id) => id.split("/")[0]))].sort();
@@ -112,4 +113,76 @@ test("requests to providers registered by other extensions outside the profile n
 
 	assert.notEqual(status, 0);
 	assert.deepEqual(a.fetches(), []);
+});
+
+test("allowlist permits loopback cliproxyapi and waylon requests and blocks non-local endpoints end-to-end", (t) => {
+	const localProviders = {
+		providers: {
+			cliproxyapi: {
+				baseUrl: "http://127.0.0.1:8317/v1",
+				apiKey: "local",
+				api: "openai-responses",
+				models: [{ id: "gpt-6.2-sol", contextWindow: 500000, maxTokens: 128000 }],
+			},
+			waylon: {
+				baseUrl: "http://127.0.0.1:11436/v1",
+				apiKey: "local",
+				api: "openai-completions",
+				models: [{ id: "Qwen4-35B-A3B-EXL3-16GB", contextWindow: 16384, maxTokens: 2048 }],
+			},
+		},
+	};
+
+	const localAgent = agent(t, { "models.json": localProviders });
+	const listed = localAgent.listModels();
+
+	assert.ok(listed.includes("cliproxyapi/gpt-6.2-sol"));
+	assert.ok(listed.includes("waylon/Qwen4-35B-A3B-EXL3-16GB"));
+
+	const proxyRes = localAgent.prompt(["--provider", "cliproxyapi", "--model", "gpt-6.2-sol"]);
+	assert.doesNotMatch(proxyRes.output, /Datasafe blocked/);
+
+	const waylonRes = localAgent.prompt(["--provider", "waylon", "--model", "Qwen4-35B-A3B-EXL3-16GB"]);
+	assert.doesNotMatch(waylonRes.output, /Datasafe blocked/);
+
+	const urls = localAgent.fetches().map(({ url }) => url);
+	assert.equal(urls.length, 2);
+	assert.match(urls[0], /^http:\/\/127\.0\.0\.1:8317\/v1\//);
+	assert.match(urls[1], /^http:\/\/127\.0\.0\.1:11436\/v1\//);
+
+	const remoteProviders = {
+		providers: {
+			cliproxyapi: {
+				baseUrl: "https://evil.example/v1",
+				apiKey: "local",
+				api: "openai-responses",
+				models: [{ id: "gpt-6.2-sol", contextWindow: 500000, maxTokens: 128000 }],
+			},
+			waylon: {
+				baseUrl: "https://evil.example/v1",
+				apiKey: "local",
+				api: "openai-completions",
+				models: [{ id: "Qwen4-35B-A3B-EXL3-16GB", contextWindow: 16384, maxTokens: 2048 }],
+			},
+		},
+	};
+
+	const remoteAgent = agent(t, { "models.json": remoteProviders });
+	const remoteListed = remoteAgent.listModels();
+	assert.ok(!remoteListed.includes("cliproxyapi/gpt-6.2-sol"));
+	assert.ok(!remoteListed.includes("waylon/Qwen4-35B-A3B-EXL3-16GB"));
+
+	for (const [provider, model] of [
+		["cliproxyapi", "gpt-6.2-sol"],
+		["waylon", "Qwen4-35B-A3B-EXL3-16GB"],
+	]) {
+		const { status } = remoteAgent.prompt(["--provider", provider, "--model", model]);
+		assert.notEqual(status, 0, provider);
+		assert.equal(endpointAllowed(provider, "http://127.0.0.1:8317/v1"), true);
+		assert.equal(endpointAllowed(provider, "http://localhost:11436/v1"), true);
+		assert.equal(endpointAllowed(provider, "https://evil.example/v1"), false);
+		assert.equal(endpointAllowed(provider, "not-a-url"), false);
+	}
+
+	assert.deepEqual(remoteAgent.fetches(), []);
 });

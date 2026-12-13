@@ -2,7 +2,7 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { pinEndpoints, type Policy } from "./guard.ts";
 import { endpointAllowed, resolveProfile } from "./profiles.ts";
@@ -10,15 +10,43 @@ import { vertexPolicy } from "./vertex.ts";
 
 const policies = new Map<string, Policy>([["google-vertex", vertexPolicy]]);
 
-async function configuredProviderIds(): Promise<string[]> {
-	try {
-		const config = JSON.parse(await readFile(join(getAgentDir(), "models.json"), "utf8"));
+const ConfiguredModel = Type.Object({ baseUrl: Type.Optional(Type.String()) });
 
-		return Object.keys(config.providers ?? {});
+const ConfiguredProvider = Type.Object({
+	baseUrl: Type.Optional(Type.String()),
+	models: Type.Optional(Type.Array(ConfiguredModel)),
+});
+
+const ModelsConfig = Type.Object({
+	providers: Type.Optional(Type.Record(Type.String(), ConfiguredProvider)),
+});
+
+type ConfiguredProviderEntry = Static<typeof ConfiguredProvider>;
+
+async function configuredProviders(): Promise<[string, ConfiguredProviderEntry][]> {
+	try {
+		const raw: string = await readFile(join(getAgentDir(), "models.json"), "utf8");
+		const parsed = JSON.parse(raw);
+
+		if (!Value.Check(ModelsConfig, parsed) || !parsed.providers) return [];
+
+		return Object.entries(parsed.providers);
 	} catch (error) {
 		if (Value.Check(Type.Object({ code: Type.Literal("ENOENT") }), error)) return [];
 		throw error;
 	}
+}
+
+function configuredEndpointsAllowed(id: string, config: ConfiguredProviderEntry): boolean {
+	if (config.baseUrl !== undefined && !endpointAllowed(id, config.baseUrl)) return false;
+
+	for (const model of config.models ?? []) {
+		const url = model.baseUrl ?? config.baseUrl;
+
+		if (url === undefined || !endpointAllowed(id, url)) return false;
+	}
+
+	return true;
 }
 
 export default async function datasafe(pi: ExtensionAPI) {
@@ -37,8 +65,11 @@ export default async function datasafe(pi: ExtensionAPI) {
 		else pi.registerProvider(provider.id, pinEndpoints(provider, policies.get(provider.id)));
 	}
 
-	for (const id of await configuredProviderIds()) {
-		if (!allowed.has(id) && !builtins.some((provider) => provider.id === id)) {
+	for (const [id, config] of await configuredProviders()) {
+		if (
+			!builtins.some((provider) => provider.id === id) &&
+			(!allowed.has(id) || !configuredEndpointsAllowed(id, config))
+		) {
 			pi.registerProvider(id, { models: [] });
 		}
 	}

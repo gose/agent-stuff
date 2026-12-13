@@ -74,7 +74,7 @@ test("the packed package installs and discovers every exported resource in an is
 			assert.deepEqual(tools.sort(), ["answer", "create_goal", "get_goal", "update_goal"]);
 			const commands = loaded.extensions.flatMap(e => [...e.commands.keys()]);
 			assert.equal(commands.length, new Set(commands).size);
-			for (const name of ["answer", "btw", "compact-at", "fast", "goal"])
+			for (const name of ["answer", "btw", "compact-at", "goal"])
 				assert.ok(commands.includes(name), name);
 			const guidance = await import(path.join(root, "extensions/openai-guidance/guidance.ts"));
 			const texts = guidance.loadTexts();

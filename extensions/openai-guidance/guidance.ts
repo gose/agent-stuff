@@ -4,7 +4,7 @@ import { rules } from "./catalog.ts";
 export type Model = { id: string; provider: string };
 export type Rule = { id: string; models: string; tool?: string };
 export type Config = { disabled: string[] };
-const providers = new Set(["openai", "openai-codex"]);
+const providers = new Set(["openai", "openai-codex", "cliproxyapi"]);
 export function modelFamily(model?: Model): string | undefined {
 	if (!model || !providers.has(model.provider) || !/^gpt-[56]/.test(model.id)) return undefined;
 	return model.id.startsWith("gpt-6") ? "gpt-6" : "gpt-5";

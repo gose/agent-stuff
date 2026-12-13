@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./support/pi_tui_loader.mjs";
 
-const { default: answerExtension } = await import("../extensions/answer.ts");
+const { default: answerExtension, selectExtractionModel } = await import("../extensions/answer.ts");
 
 function harness(ui, mode = "rpc") {
 	let tool;
@@ -111,4 +111,48 @@ test("answer retains the custom TUI path", async () => {
 	)([{ question: "Color?" }]);
 
 	assert.equal(result.details.answers, "Q: Color?\nA: blue");
+});
+
+test("selectExtractionModel isolates local and cliproxyapi sessions and skips unauthenticated models", async () => {
+	const models = new Map([
+		["cliproxyapi/claude-haiku-5-5", { provider: "cliproxyapi", id: "claude-haiku-5-5" }],
+		["cliproxyapi/gemini-3.5-flash-lite", { provider: "cliproxyapi", id: "gemini-3.5-flash-lite" }],
+		["openai-codex/gpt-5.4-mini", { provider: "openai-codex", id: "gpt-5.4-mini" }],
+	]);
+
+	const blockedAuth = new Set();
+
+	const registry = {
+		find(provider, id) {
+			return models.get(`${provider}/${id}`);
+		},
+		async getApiKeyAndHeaders(model) {
+			if (blockedAuth.has(`${model.provider}/${model.id}`)) {
+				return { ok: false, error: "missing key" };
+			}
+
+			return { ok: true, apiKey: "local" };
+		},
+	};
+
+	const waylon = { provider: "waylon", id: "Qwen4-35B-A3B-EXL3-16GB" };
+	assert.equal(await selectExtractionModel(waylon, registry), waylon);
+
+	const splash = { provider: "splash", id: "Qwen4-35B-A3B" };
+	assert.equal(await selectExtractionModel(splash, registry), splash);
+
+	const vertex = { provider: "google-vertex", id: "gemini-2.5-pro" };
+	assert.equal((await selectExtractionModel(vertex, registry)).provider, "openai-codex");
+
+	models.delete("openai-codex/gpt-5.4-mini");
+	assert.equal(await selectExtractionModel(vertex, registry), vertex);
+
+	const opus = { provider: "cliproxyapi", id: "claude-opus-5-5" };
+	assert.equal((await selectExtractionModel(opus, registry)).id, "claude-haiku-5-5");
+
+	blockedAuth.add("cliproxyapi/claude-haiku-5-5");
+	assert.equal((await selectExtractionModel(opus, registry)).id, "gemini-3.5-flash-lite");
+
+	models.delete("cliproxyapi/gemini-3.5-flash-lite");
+	assert.equal(await selectExtractionModel(opus, registry), opus);
 });

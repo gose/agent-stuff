@@ -37,7 +37,7 @@ function selectedIds(id, disabled = [], tools = [], provider = "openai") {
 	return selectRules({ id, provider }, tools, { disabled }).map((rule) => rule.id);
 }
 
-for (const provider of ["openai", "openai-codex"]) {
+for (const provider of ["openai", "openai-codex", "cliproxyapi"]) {
 	test(`${provider} selects generation guidance for every supported prefix`, () => {
 		for (const [id, family] of models) {
 			assert.equal(modelFamily({ id, provider }), family, id);
@@ -76,6 +76,11 @@ test("does not enable guidance for other models or providers", () => {
 	for (const id of ["gpt-4o", "gpt-7", "o3", "claude-sonnet-4-6", "prefix-gpt-6.1-sol"]) {
 		assert.equal(modelFamily({ id, provider: "openai" }), undefined, id);
 		assert.deepEqual(selectedIds(id), []);
+	}
+
+	for (const id of ["claude-opus-5-5", "gemini-4-neon-xhigh", "gpt-oss-120b-medium"]) {
+		assert.equal(modelFamily({ id, provider: "cliproxyapi" }), undefined, id);
+		assert.deepEqual(selectedIds(id, [], [], "cliproxyapi"), []);
 	}
 
 	for (const provider of ["anthropic", "openrouter", "custom"]) {

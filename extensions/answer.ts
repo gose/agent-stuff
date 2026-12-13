@@ -83,15 +83,41 @@ Example output:
   ]
 }`;
 
+const CLIPROXY_EXTRACTION_MODEL_IDS = ["claude-haiku-5-5", "gemini-3.5-flash-lite", "claude-haiku-4-5-20251001"];
+
 const CODEX_MODEL_IDS = ["gpt-5.4-mini", "gpt-5.3-codex-spark", "gpt-5.4", "gpt-5.3-codex"];
 
 const HAIKU_MODEL_ID = "claude-haiku-4-5";
 
 /**
- * Prefer a fast configured Codex model for extraction, then haiku, then the
- * current model.
+ * Keep local sessions local, keep cliproxyapi sessions on fast cliproxyapi
+ * models, and otherwise prefer Codex, then anthropic haiku, then the current
+ * model.
  */
-async function selectExtractionModel(currentModel: Model<Api>, modelRegistry: ModelRegistry): Promise<Model<Api>> {
+export async function selectExtractionModel(
+	currentModel: Model<Api>,
+	modelRegistry: ModelRegistry,
+): Promise<Model<Api>> {
+	if (currentModel.provider === "waylon" || currentModel.provider === "splash") {
+		return currentModel;
+	}
+
+	if (currentModel.provider === "cliproxyapi") {
+		for (const modelId of CLIPROXY_EXTRACTION_MODEL_IDS) {
+			const proxyModel = modelRegistry.find("cliproxyapi", modelId);
+
+			if (proxyModel) {
+				const auth = await modelRegistry.getApiKeyAndHeaders(proxyModel);
+
+				if (auth.ok) {
+					return proxyModel;
+				}
+			}
+		}
+
+		return currentModel;
+	}
+
 	for (const modelId of CODEX_MODEL_IDS) {
 		const codexModel = modelRegistry.find("openai-codex", modelId);
 

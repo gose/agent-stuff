@@ -6,15 +6,35 @@ export interface Profile {
 
 const allowlist: Profile = {
 	name: "allowlist",
-	providers: ["openai", "claude-code", "google-vertex", "baseten", "splash"],
+	providers: ["openai", "claude-code", "google-vertex", "baseten", "splash", "cliproxyapi", "waylon"],
 };
 
-const splashHosts = new Set(["127.0.0.1", "localhost", "[::1]", "server-2.tail6cc978.ts.net"]);
+const localHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+const splashHosts = new Set([...localHosts, "server-2.tail6cc978.ts.net"]);
+
+function hostnameOf(baseUrl: string): string | undefined {
+	try {
+		return new URL(baseUrl).hostname;
+	} catch {
+		return undefined;
+	}
+}
 
 export function endpointAllowed(provider: string, baseUrl: string): boolean {
-	if (provider !== "splash") return true;
+	if (provider === "splash") {
+		const hostname = hostnameOf(baseUrl);
 
-	return splashHosts.has(new URL(baseUrl).hostname);
+		return hostname !== undefined && splashHosts.has(hostname);
+	}
+
+	if (provider === "cliproxyapi" || provider === "waylon") {
+		const hostname = hostnameOf(baseUrl);
+
+		return hostname !== undefined && localHosts.has(hostname);
+	}
+
+	return true;
 }
 
 const profiles = new Map<string, Profile>([
