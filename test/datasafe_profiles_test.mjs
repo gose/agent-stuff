@@ -125,7 +125,7 @@ test("allowlist permits loopback cliproxyapi and waylon requests and blocks non-
 				models: [{ id: "gpt-6.2-sol", contextWindow: 500000, maxTokens: 128000 }],
 			},
 			waylon: {
-				baseUrl: "http://127.0.0.1:11436/v1",
+				baseUrl: "https://waylon.lobster-exponential.ts.net/v1",
 				apiKey: "local",
 				api: "openai-completions",
 				models: [{ id: "Qwen4-35B-A3B-EXL3-16GB", contextWindow: 16384, maxTokens: 2048 }],
@@ -148,7 +148,7 @@ test("allowlist permits loopback cliproxyapi and waylon requests and blocks non-
 	const urls = localAgent.fetches().map(({ url }) => url);
 	assert.equal(urls.length, 2);
 	assert.match(urls[0], /^http:\/\/127\.0\.0\.1:8317\/v1\//);
-	assert.match(urls[1], /^http:\/\/127\.0\.0\.1:11436\/v1\//);
+	assert.match(urls[1], /^https:\/\/waylon\.lobster-exponential\.ts\.net\/v1\//);
 
 	const remoteProviders = {
 		providers: {
@@ -183,6 +183,9 @@ test("allowlist permits loopback cliproxyapi and waylon requests and blocks non-
 		assert.equal(endpointAllowed(provider, "https://evil.example/v1"), false);
 		assert.equal(endpointAllowed(provider, "not-a-url"), false);
 	}
+
+	assert.equal(endpointAllowed("waylon", "https://waylon.lobster-exponential.ts.net/v1"), true);
+	assert.equal(endpointAllowed("cliproxyapi", "https://waylon.lobster-exponential.ts.net/v1"), false);
 
 	assert.deepEqual(remoteAgent.fetches(), []);
 });

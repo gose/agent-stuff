@@ -13,6 +13,8 @@ const localHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 const splashHosts = new Set([...localHosts, "server-2.tail6cc978.ts.net"]);
 
+const waylonHosts = new Set([...localHosts, "waylon.lobster-exponential.ts.net"]);
+
 function hostnameOf(baseUrl: string): string | undefined {
 	try {
 		return new URL(baseUrl).hostname;
@@ -28,10 +30,16 @@ export function endpointAllowed(provider: string, baseUrl: string): boolean {
 		return hostname !== undefined && splashHosts.has(hostname);
 	}
 
-	if (provider === "cliproxyapi" || provider === "waylon") {
+	if (provider === "cliproxyapi") {
 		const hostname = hostnameOf(baseUrl);
 
 		return hostname !== undefined && localHosts.has(hostname);
+	}
+
+	if (provider === "waylon") {
+		const hostname = hostnameOf(baseUrl);
+
+		return hostname !== undefined && waylonHosts.has(hostname);
 	}
 
 	return true;
