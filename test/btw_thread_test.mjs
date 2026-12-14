@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SideChat } from "../extensions/btw/thread.ts";
+import { SideChat, failureReason } from "../extensions/btw/thread.ts";
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -152,4 +152,64 @@ test("deadline releases an unresponsive request and does not strand busy state",
 	done.resolve(answer("STALE"));
 	await settle();
 	assert.equal(h.entries.length, 1);
+});
+
+test("a failed request reports a known diagnostic", async () => {
+	const h = harness(async () => {
+		throw new Error("No API key found for openai.\n\nUse /login to log into a provider.");
+	});
+
+	await h.chat.open(h.ctx, spec, "Explain");
+	assert.deepEqual(h.notices, [["Request failed: No API key found for openai. No fallback or retry.", "warning"]]);
+	assert.equal(h.entries.length, 0);
+});
+
+test("failure reasons are fixed text plus the trusted provider and never echo credentials", () => {
+	const cases = [
+		["No API key found for cliproxyapi.\n\nUse /login", "No API key found for acme"],
+		["No API key found for MARKER.", "No API key found for acme"],
+		['Authentication failed for "MARKER". Credentials may have expired.', "Authentication failed for acme"],
+		[
+			'Failed to resolve API key from shell command: op read "op://vault/key" --token=MARKER',
+			"Could not resolve the API key for acme from its shell command",
+		],
+		[
+			"Failed to resolve MARKER from shell command: ignored",
+			"Could not resolve a credential for acme from its shell command",
+		],
+		[
+			"Failed to resolve header from shell command: echo\u2028MARKER\u2029MARKER",
+			"Could not resolve a header for acme from its shell command",
+		],
+		[
+			"Failed to resolve API key from environment variable: MARKER_KEY",
+			"Could not resolve the API key for acme from an environment variable",
+		],
+		["\x1b]52;c;ZXZpbA==\x07\x1b[31m429\r Rate limited for MARKER\x1b[0m.", "HTTP 429"],
+		["\n\n503 Upstream unavailable\nbody MARKER", "HTTP 503"],
+		["connect ECONNREFUSED 127.0.0.1:8317", "ECONNREFUSED"],
+		[
+			'API key auth failed for provider header-proxy: Failed to resolve API key for provider "header-proxy" from shell command: MARKER',
+			"Could not resolve the API key for acme from its shell command",
+		],
+		["OpenAI API error (429): MARKER", "HTTP 429"],
+		["OAuth refresh failed for MARKER: invalid_grant MARKER", "Authentication failed for acme"],
+		["No API key for provider: MARKER", "No API key found for acme"],
+		['Headers.append: "Bearer MARKER\nMARKER" is an invalid header value.', ""],
+		['Headers.append: "X-Api-Key" value "MARKER" is invalid', ""],
+		["x".repeat(500), ""],
+		["\x1b[0m", ""],
+	];
+
+	for (const [message, expected] of cases) {
+		const reason = failureReason(message, "acme");
+		assert.equal(reason, expected, JSON.stringify(message));
+		assert.ok(!reason.includes("MARKER"), JSON.stringify(message));
+	}
+});
+
+test("failure reasons stay fast on provider-sized error bodies", () => {
+	const started = performance.now();
+	failureReason(`Failed to resolve ${"a ".repeat(500_000)}`, "acme");
+	assert.ok(performance.now() - started < 100);
 });

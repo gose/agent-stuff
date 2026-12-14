@@ -4,10 +4,49 @@ import { createBackend, textOf, type ChatSpec } from "./backend.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { ChatMessage } from "./chat_message.ts";
+import { stripVTControlCharacters } from "node:util";
 
 const StoredTurn = Type.Object({ id: Type.String(), messages: Type.Array(ChatMessage) });
 
 type Turn = { id: string; messages: Message[] };
+
+// SDK and provider errors can embed credentials (shell commands, header values, echoed payloads).
+// The message is only classified: output is fixed text plus the selected model's provider, or nothing.
+export function failureReason(message: string, provider: string) {
+	// Bounded so provider-sized error bodies cannot make the matching below slow.
+	const line =
+		stripVTControlCharacters(message.slice(0, 4096))
+			.split(/[\r\n\u2028\u2029]+/)
+			.map((text) => text.replace(/\p{Cc}/gu, "").trim())
+			.find(Boolean) ?? "";
+
+	const resolve = line.match(/\bFailed to resolve (.{0,300}?) from (shell command|environment variables?)\b/i);
+
+	if (resolve) {
+		// SDK descriptions: `API key for provider "<id>"` or `provider "<id>" header "<name>"`; ids may contain "header".
+		const what = /^API key\b/i.test(resolve[1])
+			? "the API key"
+			: /\bheader\b/i.test(resolve[1])
+				? "a header"
+				: "a credential";
+
+		const source = /^shell/i.test(resolve[2]) ? "its shell command" : "an environment variable";
+
+		return `Could not resolve ${what} for ${provider} from ${source}`;
+	}
+
+	if (/^No API key (?:found|for)\b/i.test(line)) return `No API key found for ${provider}`;
+
+	if (/\b(?:auth(?:entication)?|OAuth refresh|OAuth auth derivation) failed\b/i.test(line))
+		return `Authentication failed for ${provider}`;
+
+	const status =
+		line.match(/^(?:HTTP |Error )?([1-5]\d\d)\b/) ?? line.match(/^[\w .-]{0,40}\bAPI error \(([1-5]\d\d)\)/);
+
+	if (status) return `HTTP ${status[1]}`;
+
+	return line.match(/\b(ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN)\b/)?.[1] ?? "";
+}
 
 export class SideChat {
 	private turns: Turn[] = [];
@@ -161,9 +200,10 @@ export class SideChat {
 			this.turns = this.turns.slice(-8);
 			this.pi.appendEntry(`${this.key}-chat-turn`, turn);
 			this.status = "Ready";
-		} catch {
+		} catch (error) {
 			if (version === this.version) {
-				this.status = "Request failed. No fallback or retry.";
+				const reason = failureReason(error instanceof Error ? error.message : String(error), spec.model.provider);
+				this.status = `Request failed${reason ? `: ${reason}` : ""}. No fallback or retry.`;
 				ctx.ui.notify(this.status, "warning");
 			}
 		} finally {

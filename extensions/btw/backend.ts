@@ -31,6 +31,13 @@ export async function createBackend(ctx: ExtensionContext, spec: ChatSpec, onTex
 	if (config) runtime.registerProvider(model.provider, config);
 	// Keep the parent's configured authentication, routing and provider policy. No new credentials or fallback.
 	runtime.getAuth = (target) => registry.getProviderAuth(Value.Check(Type.String(), target) ? target : target.provider);
+	// The session checks auth on this runtime before prompting; models.json providers are only known to the parent.
+	runtime.hasConfiguredAuth = (provider) => provider === model.provider && registry.hasConfiguredAuth(model);
+	// Availability only, like Models.checkAuth: no credential resolution or OAuth refresh before streaming.
+	runtime.checkAuth = async (provider, options) =>
+		provider === model.provider && (await registry.getAvailableOfType("chat", provider, options)).length > 0
+			? { type: registry.isUsingOAuth(model) ? "oauth" : "api_key" }
+			: undefined;
 	runtime.streamSimple = (requested, context, options) => {
 		if (requested.provider !== model.provider || requested.id !== model.id)
 			throw new Error("Side-chat model changed unexpectedly.");
@@ -81,7 +88,7 @@ export async function createBackend(ctx: ExtensionContext, spec: ChatSpec, onTex
 			const message = [...messages].reverse().find((m) => m.role === "assistant");
 
 			if (!message || message.stopReason === "error" || message.stopReason === "aborted")
-				throw new Error("Side-chat response failed.");
+				throw new Error(message?.errorMessage || "Side-chat response failed.");
 
 			// SAFETY: this isolated session has no extensions or compaction; only SDK message variants are produced.
 			return { message, messages: messages as Message[] };
