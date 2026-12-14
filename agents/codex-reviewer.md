@@ -1,7 +1,7 @@
 ---
 name: codex-reviewer
-description: Independent read-only frontier code reviewer on Codex (gpt-6.2-sol, xhigh thinking) via cliproxyapi
-model: cliproxyapi/gpt-6.2-sol
+description: Independent read-only code reviewer on GPT-6.3 Astra (xhigh thinking) via cliproxyapi
+model: cliproxyapi/gpt-6.3-astra
 thinking: xhigh
 tools: read, grep, find, ls, bash, contact_supervisor
 async: true
