@@ -13,17 +13,19 @@ const localHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 const splashHosts = new Set([...localHosts, "server-2.tail6cc978.ts.net"]);
 
-const waylonHosts = new Set([...localHosts, "waylon.lobster-exponential.ts.net"]);
-
 function hostnameOf(baseUrl: string): string | undefined {
 	try {
-		return new URL(baseUrl).hostname;
+		const { protocol, hostname } = new URL(baseUrl);
+
+		if (protocol !== "http:" && protocol !== "https:") return undefined;
+
+		return hostname || undefined;
 	} catch {
 		return undefined;
 	}
 }
 
-export function endpointAllowed(provider: string, baseUrl: string): boolean {
+export function endpointAllowed(provider: string, baseUrl: string, waylonHost: string | undefined): boolean {
 	if (provider === "splash") {
 		const hostname = hostnameOf(baseUrl);
 
@@ -38,8 +40,9 @@ export function endpointAllowed(provider: string, baseUrl: string): boolean {
 
 	if (provider === "waylon") {
 		const hostname = hostnameOf(baseUrl);
+		const trustedHost = waylonHost?.trim().toLowerCase() || undefined;
 
-		return hostname !== undefined && waylonHosts.has(hostname);
+		return hostname !== undefined && (localHosts.has(hostname) || hostname === trustedHost);
 	}
 
 	return true;

@@ -37,13 +37,17 @@ async function configuredProviders(): Promise<[string, ConfiguredProviderEntry][
 	}
 }
 
-function configuredEndpointsAllowed(id: string, config: ConfiguredProviderEntry): boolean {
-	if (config.baseUrl !== undefined && !endpointAllowed(id, config.baseUrl)) return false;
+function configuredEndpointsAllowed(
+	id: string,
+	config: ConfiguredProviderEntry,
+	waylonHost: string | undefined,
+): boolean {
+	if (config.baseUrl !== undefined && !endpointAllowed(id, config.baseUrl, waylonHost)) return false;
 
 	for (const model of config.models ?? []) {
 		const url = model.baseUrl ?? config.baseUrl;
 
-		if (url === undefined || !endpointAllowed(id, url)) return false;
+		if (url === undefined || !endpointAllowed(id, url, waylonHost)) return false;
 	}
 
 	return true;
@@ -51,6 +55,8 @@ function configuredEndpointsAllowed(id: string, config: ConfiguredProviderEntry)
 
 export default async function datasafe(pi: ExtensionAPI) {
 	const profile = resolveProfile(process.env.PI_DATASAFE_MODE);
+	// Set one trusted hostname (not a URL) in Pi's launch environment.
+	const waylonHost = process.env.PI_DATASAFE_WAYLON_HOST;
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode === "tui" && profile.status) ctx.ui.setStatus("datasafe", profile.status);
@@ -68,7 +74,7 @@ export default async function datasafe(pi: ExtensionAPI) {
 	for (const [id, config] of await configuredProviders()) {
 		if (
 			!builtins.some((provider) => provider.id === id) &&
-			(!allowed.has(id) || !configuredEndpointsAllowed(id, config))
+			(!allowed.has(id) || !configuredEndpointsAllowed(id, config, waylonHost))
 		) {
 			pi.registerProvider(id, { models: [] });
 		}
@@ -78,7 +84,7 @@ export default async function datasafe(pi: ExtensionAPI) {
 		const provider = ctx.model?.provider;
 		const baseUrl = ctx.model?.baseUrl;
 
-		if (provider && baseUrl && allowed.has(provider) && endpointAllowed(provider, baseUrl)) return;
+		if (provider && baseUrl && allowed.has(provider) && endpointAllowed(provider, baseUrl, waylonHost)) return;
 		ctx.ui.notify(`Datasafe blocked ${provider ?? "an unknown provider"} outside the ${profile.name} profile`, "error");
 		ctx.abort();
 
